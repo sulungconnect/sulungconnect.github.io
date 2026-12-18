@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="UTF-8"><title>Uji video TV</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<style>
+body{margin:0;background:#101418;color:#fff;font:26px/1.35 sans-serif;padding:24px}
+h1{font-size:34px;margin:0 0 6px} .s{color:#9fb0c3;font-size:20px;margin-bottom:14px}
+.r{display:flex;align-items:center;gap:18px;padding:8px 0;border-bottom:1px solid #2a3340}
+.r video{width:120px;height:68px;background:#000;object-fit:contain;flex:none}
+.n{flex:0 0 520px;font-weight:700}.t{flex:1}
+.ok{color:#5dff9a}.er{color:#ff7a7a}.wt{color:#ffd166}
+pre{font-size:18px;color:#9fb0c3;white-space:pre-wrap;margin:10px 0}
+</style></head><body>
+<h1>Uji video TV</h1><div class="s">Biarkan halaman ini terbuka sampai semua baris selesai (sekitar 1 menit), lalu foto layarnya.</div>
+<pre id="cap"></pre><div id="daftar"></div>
+<script>
+var U=[
+ ['kontrol_jaga.mp4','Kontrol: jaga.mp4 (pasti jalan)'],
+ ['a_1080x1920_high41.mp4','A. 1080x1920 High 4.1 (format video saya)'],
+ ['b_1080x1920_main41.mp4','B. 1080x1920 Main 4.1'],
+ ['c_1080x1920_base40.mp4','C. 1080x1920 Baseline 4.0'],
+ ['d_1920x1080_high41.mp4','D. 1920x1080 landscape High 4.1'],
+ ['e_720x1280_main31.mp4','E. 720x1280 Main 3.1'],
+ ['f_1088x1920_high41.mp4','F. 1088x1920 High 4.1'],
+ ['g_1080x1920_high51.mp4','G. 1080x1920 High 5.1'],
+ ['h_1080x1920_high41_25fps.mp4','H. 1080x1920 High 4.1, 25 fps'],
+ ['@blob:kontrol_jaga.mp4','I. Kontrol lewat blob: (jaga.mp4 dijadikan blob)'],
+ ['@blob:d_1920x1080_high41.mp4','J. 1920x1080 lewat blob:']
+];
+var cap=document.getElementById('cap'),d=document.getElementById('daftar');
+var v0=document.createElement('video'),h='';
+['avc1.42E01E','avc1.4D401F','avc1.640029','avc1.640033','hvc1.1.6.L120.B0','av01.0.08M.08'].forEach(function(c){h+=c+': '+(v0.canPlayType('video/mp4; codecs="'+c+'"')||'tidak')+'\n';});
+cap.textContent='canPlayType:\n'+h+navigator.userAgent;
+var rows=U.map(function(u){var r=document.createElement('div');r.className='r';r.innerHTML='<video muted playsinline></video><div class="n"></div><div class="t wt">menunggu</div>';r.querySelector('.n').textContent=u[1];d.appendChild(r);return r;});
+function uji(i){
+  if(i>=U.length)return;
+  var r=rows[i],v=r.querySelector('video'),t=r.querySelector('.t'),sel=false,tm;
+  function fin(ok,txt){if(sel)return;sel=true;clearTimeout(tm);t.className='t '+(ok?'ok':'er');t.textContent=txt;try{v.pause();v.removeAttribute('src');v.load();}catch(e){}setTimeout(function(){uji(i+1);},400);}
+  t.className='t wt';t.textContent='memutar...';v.muted=true;
+  v.onplaying=function(){fin(true,'OK '+v.videoWidth+'x'+v.videoHeight);};
+  v.onerror=function(){var e=v.error;fin(false,'GAGAL kode '+(e?e.code:'?')+(e&&e.message?' '+e.message.slice(0,40):''));};
+  tm=setTimeout(function(){fin(false,'GAGAL tidak mulai (8 dtk)');},8000);
+  var f=U[i][0];
+  function main(src){v.src=src;var p;try{p=v.play();}catch(e){}if(p&&p.catch)p.catch(function(e){fin(false,'GAGAL play ditolak '+(e&&e.name));});}
+  if(f.indexOf('@blob:')===0){fetch('uji-video/'+f.slice(6)).then(function(x){return x.blob();}).then(function(b){main(URL.createObjectURL(new Blob([b],{type:'video/mp4'})));}).catch(function(e){fin(false,'GAGAL unduh');});}
+  else main('uji-video/'+f);
+}
+uji(0);
+</script></body></html>
