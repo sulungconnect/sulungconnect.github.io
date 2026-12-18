@@ -473,6 +473,12 @@
     var g = v.style; g.position = 'fixed'; g.left = '0'; g.top = '0'; g.width = '100vw'; g.height = '100vh'; g.background = '#000'; g.zIndex = '8'; g.display = 'none'; g.pointerEvents = 'none';
     document.body.appendChild(v); vidFull = v; return v;
   }
+  var tirai = null;
+  function fadeHitam(kerja) {                                         // memudar ke hitam (0,45 dtk) -> kerja() -> memudar masuk (0,65 dtk)
+    if (!tirai) { tirai = document.createElement('div'); var g = tirai.style; g.position = 'fixed'; g.left = '0'; g.top = '0'; g.width = '100vw'; g.height = '100vh'; g.background = '#000'; g.zIndex = '9'; g.opacity = '0'; g.pointerEvents = 'none'; document.body.appendChild(tirai); void tirai.offsetHeight; }
+    var t = tirai; void t.offsetHeight; t.style.webkitTransition = t.style.transition = 'opacity .45s ease'; t.style.opacity = '1';
+    setTimeout(function () { try { kerja(); } catch (e) { catat('Transisi galat: ' + pesan(e)); } setTimeout(function () { t.style.webkitTransition = t.style.transition = 'opacity .65s ease'; t.style.opacity = '0'; }, 220); }, 480);
+  }
   function videoLapis(ke) { if (ke === 'A') { if (!vidA) vidA = buatVideo(lapA); return vidA; } if (!vidB) vidB = buatVideo(lapB); return vidB; }
   function henti(v) { if (!v) return; try { v.pause(); } catch (e) {} v._kv = (v._kv || 0) + 1; if (v === vidFull) v.style.display = 'none'; }
   function lepasVideoSlide() { st.slideVid = false; setTimeout(ulangVideo, 400); }               // video slide selesai: penjaga screensaver boleh jalan lagi
@@ -546,16 +552,23 @@
     function naik() {
       if (selesai) return; selesai = true;
       if (lapDari === lapA) henti(vidA); else henti(vidB);
-      /* Transisi tanpa jeda: gambar/kartu <-> gambar/kartu = silang pudar sebenarnya (slide lama tetap terlihat sampai yang baru penuh, tidak ada kedipan gelap).
-         Bila ada video di salah satu sisi: potong bersih saat slide baru sudah siap (tidak ada layar hitam di antaranya). */
+      /* Transisi: gambar/kartu <-> gambar/kartu = silang pudar (slide lama tetap terlihat sampai yang baru penuh, tidak ada kedipan gelap).
+         Bila ada video di salah satu sisi: memudar ke HITAM, ganti slide di balik hitam, lalu memudar masuk. (Tirai hitam adalah lapisan web biasa di atas lapisan video TV.) */
       var dariVideo = /\bvideo\b/.test(lapDari.className) || (!!vidFull && vidFull.style.display === 'block'), keVideo = slide.jenis === 'video', potong = dariVideo || keVideo;
       var kelasDari = 'lapis' + (/khusus/.test(lapDari.className) ? ' khusus' : '');
-      if (potong) { lapKe.style.transition = 'none'; lapDari.style.transition = 'none'; }
-      lapKe.style.zIndex = '2'; lapDari.style.zIndex = '1';
-      lapKe.className = 'lapis aktif' + (auto ? ' khusus' : '') + (slide.jenis === 'video' ? ' video' : ''); kosong.className = 'lapis splash';
-      if (potong) lapDari.className = kelasDari;
-      else setTimeout(function () { if (lapDari === (lapisAktif === 'A' ? lapA : lapB)) return; lapDari.style.transition = 'none'; lapDari.className = kelasDari; lapDari.style.zIndex = ''; setTimeout(function () { lapDari.style.transition = ''; }, 60); }, 1150);
-      if (potong) setTimeout(function () { if (!keVideo) { henti(vidFull); lepasVideoSlide(); } lapKe.style.transition = ''; lapDari.style.transition = ''; }, 140);      // video disembunyikan SETELAH slide baru menutupi layar
+      var pasangTampil = function () {
+        if (potong) { lapKe.style.transition = 'none'; lapDari.style.transition = 'none'; }
+        lapKe.style.zIndex = '2'; lapDari.style.zIndex = '1';
+        lapKe.className = 'lapis aktif' + (auto ? ' khusus' : '') + (slide.jenis === 'video' ? ' video' : ''); kosong.className = 'lapis splash';
+        if (potong) lapDari.className = kelasDari;
+        if (keVideo && rot !== 0 && vidFull) vidFull.style.display = 'block';                       // video layar-penuh baru ditampilkan di balik tirai hitam
+        if (potong) setTimeout(function () { if (!keVideo) { henti(vidFull); lepasVideoSlide(); } lapKe.style.transition = ''; lapDari.style.transition = ''; }, 140);
+      };
+      if (potong) fadeHitam(pasangTampil);
+      else {
+        pasangTampil();
+        setTimeout(function () { if (lapDari === (lapisAktif === 'A' ? lapA : lapB)) return; lapDari.style.transition = 'none'; lapDari.className = kelasDari; lapDari.style.zIndex = ''; setTimeout(function () { lapDari.style.transition = ''; }, 60); }, 1150);
+      }
       lapisAktif = ke; idAktif = slide.id; kunciAktif = kunciSlide(slide); stage.setAttribute('data-slide', slide.id); st.diputar = slide.id;
     }
     if (slide.jenis === 'video') { tampilVideo(slide, ke, lapKe, lapDari, naikVideo); return; }
@@ -648,7 +661,7 @@
         if (cur !== modeVid) { modeVid = cur; simpan('tvVidMode', cur); }
         catat('Video ' + slide.id + ' diputar via ' + cur + ' (' + v.videoWidth + 'x' + v.videoHeight + ')');
         st.slideVid = true; try { if (jagaEl && !jagaEl.paused) jagaEl.pause(); } catch (e3) {}          // TV hanya punya satu dekoder video: penjaga dijeda selama video slide tayang
-        if (penuh) { v.style.display = 'block'; if (v.videoHeight > v.videoWidth) catat('Peringatan: video portrait pada layar yang diputar, tampil tegak. Unggah versi yang sudah diputar 90\u00B0 (1920x1080).'); }
+        if (penuh) { if (v.videoHeight > v.videoWidth) catat('Peringatan: video portrait pada layar yang diputar, tampil tegak. Unggah versi yang sudah diputar 90\u00B0 (1920x1080).'); }
         if (kv && v.videoHeight >= v.videoWidth) { stage.className += ' kv'; mulaiKanvas(v, slide); }          // video landscape (sudah diputar dari sumbernya) tampil langsung
         naik();
         var sisa = Math.max(slide.durasi, cur === 'mse' ? 0 : (isFinite(v.duration) ? v.duration : 0)) - (v.currentTime || 0);   // MSE: durasi elemen baru sebatas data yang sudah masuk, jadi pakai durasi dari server
