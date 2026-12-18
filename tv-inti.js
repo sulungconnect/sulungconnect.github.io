@@ -394,7 +394,7 @@
   function videoLapis(ke) { if (ke === 'A') { if (!vidA) vidA = buatVideo(lapA); return vidA; } if (!vidB) vidB = buatVideo(lapB); return vidB; }
   function henti(v) { if (!v) return; try { v.pause(); } catch (e) {} v._kv = (v._kv || 0) + 1; }
   /* Kanvas: pada layar yang diputar CSS (Reception portrait), lapisan video bawaan TV (hardware) tidak ikut berputar. Maka gambar video disalin ke <canvas> yang ikut berputar. */
-  function pakaiKanvas() { var q = qs('vcanvas') || baca('tvVidKanvas'); if (q === '0') return false; if (q === '1') return true; return rot !== 0; }
+  function pakaiKanvas() { var q = qs('vcanvas') || baca('tvVidKanvas'); if (q === '0') return false; if (q === '1') return rot !== 0; return false; }       // TV LG tidak mengizinkan isi video disalin ke kanvas (gambar hitam), jadi mati bawaan; video diputar langsung
   var kanvasRusak = false;
   function terangKanvas(ctx, w, h) {
     try { var t = 0, c = 0; for (var gx = 1; gx <= 3; gx++) for (var gy = 1; gy <= 3; gy++) { var d = ctx.getImageData(Math.floor(w * gx / 4), Math.floor(h * gy / 4), 1, 1).data; t += d[0] + d[1] + d[2]; c++; } return Math.round(t / c / 3); }
