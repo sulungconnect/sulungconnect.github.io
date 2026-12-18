@@ -222,20 +222,26 @@
       return base64KeBlob(d.data, 'video/mp4');
     }).catch(function (e) { if (coba >= 2) throw e; return new Promise(function (r) { setTimeout(r, 1500 * (coba + 1)); }).then(function () { return unduhBagian(slide, n, coba + 1); }); });
   }
+  var sisaUnduh = {};                  // kunci slide -> bagian yang sudah terunduh (dilanjutkan, bukan diulang dari awal, bila gagal di tengah)
   function unduhVideo(slide) {
-    var k = kunciSlide(slide), bagian = [], n = 1;
-    if (gagalVideo[k] && Date.now() - gagalVideo[k] < 300000) return Promise.reject(new Error('menunggu sebelum mencoba lagi'));
+    var k = kunciSlide(slide), sd = sisaUnduh[k] || (sisaUnduh[k] = { bagian: [], n: 1 });
+    if (gagalVideo[k] && Date.now() - gagalVideo[k] < 45000) return Promise.reject(new Error('menunggu sebelum mencoba lagi'));
     function lanjut() {
-      if (n > slide.bagian) return Promise.resolve();
-      st.unduhVideo = slide.id + ' ' + (n - 1) + '/' + slide.bagian; st.unduhN = n; st.unduhTot = slide.bagian; try { renderKosong(); } catch (e0) {}
-      return unduhBagian(slide, n, 0).then(function (b) { bagian.push(b); n++; return lanjut(); });
+      if (sd.n > slide.bagian) return Promise.resolve();
+      st.unduhVideo = slide.id + ' ' + (sd.n - 1) + '/' + slide.bagian; st.unduhN = sd.n; st.unduhTot = slide.bagian; st.errVideo = ''; try { renderKosong(); } catch (e0) {}
+      return unduhBagian(slide, sd.n, 0).then(function (b) { sd.bagian.push(b); sd.n++; return lanjut(); });
     }
     return lanjut().then(function () {
-      var blob = new Blob(bagian, { type: 'video/mp4' });
-      if (blob.size !== slide.byte) throw new Error('ukuran video tidak cocok (' + blob.size + ' dari ' + slide.byte + ')');
-      st.unduhVideo = ''; st.unduhN = 0;
-      return keCache(k, blob).then(function () { urlGambar[k] = URL.createObjectURL(blob); delete gagalVideo[k]; return true; });
-    }).catch(function (e) { st.unduhVideo = ''; st.unduhN = 0; gagalVideo[k] = Date.now(); catat('Video ' + slide.id + ' gagal diunduh: ' + String((e && e.message) || e).slice(0, 70) + ' (coba lagi 5 menit)'); try { renderKosong(); } catch (e1) {} throw e; });
+      var blob = new Blob(sd.bagian, { type: 'video/mp4' });
+      if (blob.size !== slide.byte) { delete sisaUnduh[k]; throw new Error('ukuran video tidak cocok (' + blob.size + ' dari ' + slide.byte + ')'); }
+      st.unduhVideo = ''; st.unduhN = 0; st.errVideo = ''; delete sisaUnduh[k];
+      return keCache(k, blob).then(function () { urlGambar[k] = URL.createObjectURL(blob); delete gagalVideo[k]; catat('Video ' + slide.id + ' selesai diunduh (' + Math.round(blob.size / 1048576) + ' MB)'); return true; });
+    }).catch(function (e) {
+      var m = String((e && e.message) || e).slice(0, 90);
+      st.unduhVideo = ''; st.unduhN = 0; gagalVideo[k] = Date.now(); st.errVideo = 'bagian ' + sd.n + ': ' + m;
+      catat('Video ' + slide.id + ' gagal diunduh di bagian ' + sd.n + ' dari ' + slide.bagian + ': ' + m + ' (lanjut lagi 45 dtk)'); try { renderKosong(); } catch (e1) {}
+      throw e;
+    });
   }
   function unduhGambar(slide) {
     if (slide.jenis === 'video') return unduhVideo(slide);
@@ -275,7 +281,7 @@
     return dariCache(k).then(function (url) {
       if (url) { urlGambar[k] = url; return true; }
       if (!bolehUnduh) return false;
-      return unduhGambar(slide).then(function () { return true; }, function (e) { catat((slide.jenis === 'video' ? 'Video ' : 'Gambar ') + slide.id + ' gagal diunduh: ' + String((e && e.message) || e).slice(0, 40)); return false; });
+      return unduhGambar(slide).then(function () { return true; }, function (e) { if (slide.jenis !== 'video') catat('Gambar ' + slide.id + ' gagal diunduh: ' + String((e && e.message) || e).slice(0, 40)); return false; });
     });
   }
   function bangunPlaylist() {
@@ -435,7 +441,7 @@
   }
 
   function infoKosong() {
-    if (st.listOk && daftarServer.length > 0 && st.jumlahBelum > 0 && st.jumlahSiap === 0) return st.unduhN ? ['Mengunduh video...', 'Bagian ' + st.unduhN + ' dari ' + st.unduhTot + ' (hanya sekali, lalu tersimpan di TV)'] : ['Memuat gambar...', st.jumlahSiap + ' dari ' + st.jumlahDaftar + ' gambar siap'];
+    if (st.listOk && daftarServer.length > 0 && st.jumlahBelum > 0 && st.jumlahSiap === 0) return st.errVideo ? ['Video belum bisa diunduh', st.errVideo + ' \u00B7 mencoba lagi sebentar'] : st.unduhN ? ['Mengunduh video...', 'Bagian ' + st.unduhN + ' dari ' + st.unduhTot + ' (hanya sekali, lalu tersimpan di TV)'] : ['Memuat gambar...', st.jumlahSiap + ' dari ' + st.jumlahDaftar + ' gambar siap'];
     if (st.listOk && daftarServer.length > 0 && !playlist.length) return ['', ''];              // semua slide sedang di luar jadwal: layar logo bersih (rinciannya ada di panel)
     if (st.listOk) return ['Belum ada gambar yang tayang', 'Tambah dan aktifkan gambar di menu Input > Layar TV, tab ' + (POTRET ? 'Reception' : 'VIP') + '.'];
     if (st.listBeruntun > 0) return ['Menunggu koneksi internet...', 'Detail: ' + st.listErr];
