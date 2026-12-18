@@ -448,10 +448,70 @@
     if (img.decode) img.decode().then(naik, function () { /* onload/onerror yang menangani */ });
     setTimeout(naik, 3000);                                          // jaring pengaman bila decode/onload tidak pernah datang
   }
-  var gagalPutar = {}, modeVid = (baca('tvVidMode') === 'sw') ? 'sw' : (qs('vmode') === 'sw' ? 'sw' : 'blob');
+  /* ---------- Video lewat MediaSource (MSE) ----------
+     Browser TV LG menolak video dari alamat blob: (galat 4 "Format error") dan tidak melewatkan permintaannya lewat service worker.
+     MSE tidak butuh alamat file: data video disuapkan lewat JavaScript. MP4 biasa dipecah jadi fMP4 oleh mp4box.js (mp4box.all.min.js). */
+  var segCache = null, DBG = qs('mdebug') === '1';
+  function muatMp4box() {
+    if (window.MP4Box) return Promise.resolve();
+    return new Promise(function (res, rej) {
+      var sc = document.createElement('script'); sc.src = 'mp4box.all.min.js';
+      sc.onload = function () { window.MP4Box ? res() : rej(new Error('mp4box kosong')); }; sc.onerror = function () { rej(new Error('mp4box tidak termuat')); };
+      document.head.appendChild(sc);
+    });
+  }
+  function bangunSegmen(slide) {
+    var k = kunciSlide(slide);
+    if (segCache && segCache.k === k) return Promise.resolve(segCache);
+    segCache = null;
+    return muatMp4box().then(function () { return fetch(urlGambar[k]); }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      return new Promise(function (res, rej) {
+        var f = MP4Box.createFile(), parts = [], mime = '', done = false;
+        var tmo = setTimeout(function () { rej(new Error('pemecahan video terlalu lama')); }, 30000);
+        function selesai() { if (done || parts.length < 2) return; done = true; clearTimeout(tmo); segCache = { k: k, mime: mime, parts: parts }; res(segCache); }
+        f.onError = function (e) { clearTimeout(tmo); rej(new Error('mp4box: ' + e)); };
+        f.onReady = function (info) {
+          var t = info.videoTracks && info.videoTracks[0]; if (!t) { clearTimeout(tmo); rej(new Error('tanpa trek video')); return; }
+          mime = 'video/mp4; codecs="' + t.codec + '"';
+          f.setSegmentOptions(t.id, null, { nbSamples: 150 });
+          var init = f.initializeSegmentation(); parts.push(init[0].buffer);
+          f.start();
+        };
+        f.onSegment = function (id, user, b, n, last) { parts.push(b); if (last) selesai(); };
+        buf.fileStart = 0; f.appendBuffer(buf); f.flush();
+        setTimeout(selesai, 50);                                                         // jaga-jaga bila penanda 'last' tidak datang
+      });
+    });
+  }
+  /** Pasang MediaSource ke elemen video dan suapkan segmen secukupnya (maks ~30 dtk di depan). Mengembalikan Promise (resolve saat siap diputar). */
+  function pasangMse(v, slide, aktif, gagal) {
+    return bangunSegmen(slide).then(function (sc) {
+      if (!aktif()) return;
+      if (!window.MediaSource || !MediaSource.isTypeSupported(sc.mime)) { gagal('MSE tidak mendukung ' + sc.mime); return; }
+      var ms = new MediaSource(), i = 0, sb = null;
+      if (v._msUrl) { try { URL.revokeObjectURL(v._msUrl); } catch (e) {} }
+      v._msUrl = URL.createObjectURL(ms); v.src = v._msUrl;
+      function pompa() {
+        if (!aktif() || !sb || sb.updating || ms.readyState !== 'open') return;
+        var b = v.buffered, ahead = b.length ? b.end(b.length - 1) - v.currentTime : 0;
+        if (b.length && v.currentTime - b.start(0) > 20) { try { sb.remove(b.start(0), v.currentTime - 10); return; } catch (e) {} }
+        if (i >= sc.parts.length) { try { ms.endOfStream(); } catch (e) {} return; }
+        if (i > 1 && ahead > 30) return;
+        try { sb.appendBuffer(sc.parts[i]); i++; if (DBG) console.log('append', i, sc.parts[i - 1].byteLength, 'ahead', ahead.toFixed(1), 'ct', v.currentTime.toFixed(1)); }
+        catch (e) { if (DBG) console.log('append gagal', i, e.name, 'ahead', ahead.toFixed(1), 'ct', v.currentTime.toFixed(1), 'buf', b.length ? b.start(0).toFixed(1) + '-' + b.end(b.length - 1).toFixed(1) : '-'); if (e.name !== 'QuotaExceededError') gagal('append ' + e.name); else if (b.length && v.currentTime - b.start(0) > 1) { try { sb.remove(b.start(0), v.currentTime - 1); } catch (e2) {} } }
+      }
+      ms.addEventListener('sourceopen', function () {
+        if (sb) return;
+        try { sb = ms.addSourceBuffer(sc.mime); } catch (e) { gagal('addSourceBuffer ' + e.name); return; }
+        sb.addEventListener('updateend', pompa); sb.addEventListener('error', function () { gagal('galat buffer'); });
+        v.ontimeupdate = pompa; pompa();
+      });
+    });
+  }
+  var gagalPutar = {}, modeVid = (function () { var m = qs('vmode') || baca('tvVidMode'); return (m === 'blob' || m === 'sw') ? m : 'mse'; })();
   function tampilVideo(slide, ke, lapKe, lapDari, naik) {
     var v = videoLapis(ke), tok = ++tokenVideo, mulaiMain = false, k = kunciSlide(slide), idx = 0, tmo = null;
-    var urut = (modeVid === 'sw') ? ['sw', 'blob'] : ['blob', 'sw'], cur = '';
+    var urut = [modeVid].concat(['mse', 'blob', 'sw'].filter(function (m) { return m !== modeVid; })), cur = '';
     lapKe.className = 'lapis video'; isiNama(ke === 'A' ? namaA : namaB, null); (ke === 'A' ? kartuA : kartuB).innerHTML = '';
     function lewati(alasan) { if (tok !== tokenVideo) return; tokenVideo++; clearTimeout(tmo); catat('Video ' + slide.id + ' dilewati: ' + alasan); henti(v); clearTimeout(timerPutar); gagalPutar[k] = Date.now(); idAktif = null; kunciAktif = ''; bangunPlaylist(); }
     function selesaiPutar() { if (tok !== tokenVideo) return; clearTimeout(timerPutar); langkah(); }
@@ -461,10 +521,7 @@
     }
     function coba() {
       if (idx >= urut.length) { lewati('semua cara putar gagal'); return; }
-      cur = urut[idx]; var src = '';
-      if (cur === 'blob') src = urlGambar[k] || '';
-      else if (navigator.serviceWorker && navigator.serviceWorker.controller) src = location.origin + '/tv-video/' + encodeURIComponent(k) + '.mp4';
-      if (!src) { catat('Video ' + slide.id + ': cara ' + cur + ' tidak tersedia'); idx++; coba(); return; }
+      cur = urut[idx]; var src = '', c = cur;
       try { v.pause(); } catch (e) {}
       v.onended = selesaiPutar;
       v.onerror = function () { var er = v.error; gagalCoba('galat ' + (er ? er.code : '?') + (er && er.message ? ' ' + String(er.message).slice(0, 40) : '')); };
@@ -476,9 +533,21 @@
         var sisa = (isFinite(v.duration) && v.duration > 0 ? v.duration : slide.durasi) - (v.currentTime || 0);
         clearTimeout(timerPutar); timerPutar = setTimeout(selesaiPutar, (sisa + 4) * 1000);                   // jaring pengaman bila 'ended' tidak datang
       };
-      v.src = src; v.muted = true;
-      var p; try { p = v.play(); } catch (e) { p = null; }
-      if (p && p.catch) p.catch(function (e) { gagalCoba('play ditolak (' + ((e && e.name) || '?') + ')'); });
+      v.muted = true; v.ontimeupdate = null;
+      function mainkan() {
+        var p; try { p = v.play(); } catch (e) { p = null; }
+        if (p && p.catch) p.catch(function (e) { if (c === cur) gagalCoba('play ditolak (' + ((e && e.name) || '?') + ')'); });
+      }
+      if (cur === 'mse') {
+        clearTimeout(tmo); tmo = setTimeout(function () { gagalCoba('tidak kunjung mulai'); }, 25000);
+        pasangMse(v, slide, function () { return tok === tokenVideo && c === cur; }, function (a) { if (c === cur) gagalCoba(a); })
+          .then(function () { if (tok === tokenVideo && c === cur) mainkan(); }, function (e) { if (c === cur) gagalCoba(String((e && e.message) || e).slice(0, 60)); });
+        return;
+      }
+      if (cur === 'blob') src = urlGambar[k] || '';
+      else if (navigator.serviceWorker && navigator.serviceWorker.controller) src = location.origin + '/tv-video/' + encodeURIComponent(k) + '.mp4';
+      if (!src) { catat('Video ' + slide.id + ': cara ' + cur + ' tidak tersedia'); idx++; coba(); return; }
+      v.src = src; mainkan();
       clearTimeout(tmo); tmo = setTimeout(function () { gagalCoba('tidak kunjung mulai'); }, 12000);
     }
     clearTimeout(timerPutar); timerPutar = setTimeout(function () { if (!mulaiMain) lewati('macet'); }, 40000);

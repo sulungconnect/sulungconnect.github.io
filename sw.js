@@ -8,7 +8,7 @@
  * Kalau suatu saat mengganti file di GitHub dan ingin memaksa semua HP
  * membuang cache lama, cukup naikkan angka versi di CACHE_NAME (v2 -> v3).
  */
-const CACHE_NAME = "sulung-connect-shell-v6";
+const CACHE_NAME = "sulung-connect-shell-v7";
 const APP_SHELL = [
   "/",
   "/index.html",
@@ -18,7 +18,8 @@ const APP_SHELL = [
   "/apple-touch-icon.png",
   "/tv.html",
   "/tv-vip.html",
-  "/tv-inti.js"
+  "/tv-inti.js",
+  "/mp4box.all.min.js"
 ];
 
 self.addEventListener("install", (event) => {
