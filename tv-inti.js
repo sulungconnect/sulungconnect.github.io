@@ -283,7 +283,7 @@
     var siap = [], belum = 0;
     daftarServer.forEach(function (s) {
       if (khusus(s)) { var hl = halamanKhusus(s, w); for (var q = 0; q < hl.length; q++) siap.push(hl[q]); }
-      else if (urlGambar[kunciSlide(s)]) siap.push(s); else belum++;
+      else if (urlGambar[kunciSlide(s)]) { if (!(s.jenis === 'video' && gagalPutar[kunciSlide(s)] && Date.now() - gagalPutar[kunciSlide(s)] < 600000)) siap.push(s); } else belum++;
     });
     playlist = siap.filter(function (s) { return jadwalAktif(s, w); });
     st.jumlahDaftar = daftarServer.length; st.jumlahSiap = siap.length; st.jumlahJadwal = playlist.length; st.jumlahBelum = belum;
@@ -448,26 +448,41 @@
     if (img.decode) img.decode().then(naik, function () { /* onload/onerror yang menangani */ });
     setTimeout(naik, 3000);                                          // jaring pengaman bila decode/onload tidak pernah datang
   }
+  var gagalPutar = {}, modeVid = (baca('tvVidMode') === 'sw') ? 'sw' : (qs('vmode') === 'sw' ? 'sw' : 'blob');
   function tampilVideo(slide, ke, lapKe, lapDari, naik) {
-    var v = videoLapis(ke), tok = ++tokenVideo, mulaiMain = false;
+    var v = videoLapis(ke), tok = ++tokenVideo, mulaiMain = false, k = kunciSlide(slide), idx = 0, tmo = null;
+    var urut = (modeVid === 'sw') ? ['sw', 'blob'] : ['blob', 'sw'], cur = '';
     lapKe.className = 'lapis video'; isiNama(ke === 'A' ? namaA : namaB, null); (ke === 'A' ? kartuA : kartuB).innerHTML = '';
-    function lewati(alasan) { if (tok !== tokenVideo) return; tokenVideo++; catat('Video ' + slide.id + ' dilewati: ' + alasan); henti(v); clearTimeout(timerPutar); delete urlGambar[kunciSlide(slide)]; idAktif = null; kunciAktif = ''; bangunPlaylist(); }
+    function lewati(alasan) { if (tok !== tokenVideo) return; tokenVideo++; clearTimeout(tmo); catat('Video ' + slide.id + ' dilewati: ' + alasan); henti(v); clearTimeout(timerPutar); gagalPutar[k] = Date.now(); idAktif = null; kunciAktif = ''; bangunPlaylist(); }
     function selesaiPutar() { if (tok !== tokenVideo) return; clearTimeout(timerPutar); langkah(); }
-    v.onended = selesaiPutar;
-    v.onerror = function () { lewati('galat pemutar'); };
-    v.onplaying = function () {
-      if (tok !== tokenVideo || mulaiMain) return; mulaiMain = true;
-      naik();
-      var sisa = (isFinite(v.duration) && v.duration > 0 ? v.duration : slide.durasi) - (v.currentTime || 0);
-      clearTimeout(timerPutar); timerPutar = setTimeout(selesaiPutar, (sisa + 4) * 1000);                       // jaring pengaman bila 'ended' tidak datang
-    };
-    v.onstalled = v.onwaiting = null;
-    try { v.pause(); } catch (e) {}
-    v.src = urlGambar[kunciSlide(slide)]; v.muted = true;
-    try { v.currentTime = 0; } catch (e) {}
-    var p; try { p = v.play(); } catch (e) { p = null; }
-    if (p && p.catch) p.catch(function (e) { lewati('tidak bisa diputar (' + ((e && e.name) || '?') + ')'); });
-    clearTimeout(timerPutar); timerPutar = setTimeout(function () { if (!mulaiMain) lewati('tidak kunjung mulai'); }, 12000);   // belum mulai main dalam 12 detik: lewati
+    function gagalCoba(alasan) {                                                         // cara putar ini gagal: coba cara berikutnya, habis = lewati
+      if (tok !== tokenVideo || mulaiMain) return; clearTimeout(tmo);
+      catat('Video ' + slide.id + ' gagal via ' + cur + ': ' + alasan); idx++; coba();
+    }
+    function coba() {
+      if (idx >= urut.length) { lewati('semua cara putar gagal'); return; }
+      cur = urut[idx]; var src = '';
+      if (cur === 'blob') src = urlGambar[k] || '';
+      else if (navigator.serviceWorker && navigator.serviceWorker.controller) src = location.origin + '/tv-video/' + encodeURIComponent(k) + '.mp4';
+      if (!src) { catat('Video ' + slide.id + ': cara ' + cur + ' tidak tersedia'); idx++; coba(); return; }
+      try { v.pause(); } catch (e) {}
+      v.onended = selesaiPutar;
+      v.onerror = function () { var er = v.error; gagalCoba('galat ' + (er ? er.code : '?') + (er && er.message ? ' ' + String(er.message).slice(0, 40) : '')); };
+      v.onplaying = function () {
+        if (tok !== tokenVideo || mulaiMain) return; mulaiMain = true; clearTimeout(tmo);
+        if (cur !== modeVid) { modeVid = cur; simpan('tvVidMode', cur); }
+        catat('Video ' + slide.id + ' diputar via ' + cur + ' (' + v.videoWidth + 'x' + v.videoHeight + ')');
+        naik();
+        var sisa = (isFinite(v.duration) && v.duration > 0 ? v.duration : slide.durasi) - (v.currentTime || 0);
+        clearTimeout(timerPutar); timerPutar = setTimeout(selesaiPutar, (sisa + 4) * 1000);                   // jaring pengaman bila 'ended' tidak datang
+      };
+      v.src = src; v.muted = true;
+      var p; try { p = v.play(); } catch (e) { p = null; }
+      if (p && p.catch) p.catch(function (e) { gagalCoba('play ditolak (' + ((e && e.name) || '?') + ')'); });
+      clearTimeout(tmo); tmo = setTimeout(function () { gagalCoba('tidak kunjung mulai'); }, 12000);
+    }
+    clearTimeout(timerPutar); timerPutar = setTimeout(function () { if (!mulaiMain) lewati('macet'); }, 40000);
+    coba();
   }
   function langkah() {
     clearTimeout(timerPutar); timerPutar = null;
