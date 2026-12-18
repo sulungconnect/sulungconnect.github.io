@@ -397,8 +397,18 @@
   /* Video: satu elemen <video> di tiap lapis; tanpa suara; slide berikutnya setelah video SELESAI (dengan jaring pengaman bila macet). */
   var vidA = null, vidB = null, tokenVideo = 0;
   function buatVideo(lap) { var v = document.createElement('video'); v.className = 'vid'; v.muted = true; v.defaultMuted = true; v.volume = 0; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.preload = 'auto'; lap.insertBefore(v, lap.firstChild); var cv = document.createElement('canvas'); cv.className = 'vcv'; lap.insertBefore(cv, v.nextSibling); v._cv = cv; return v; }
+  /* TV LG: lapisan video (hardware) mengabaikan putaran CSS dan merentangkan video ke kotak tata letak elemen (tanpa putaran).
+     Pada layar yang diputar (Reception), elemen video karena itu ditaruh DI LUAR panggung, seluas jendela, dan videonya harus sudah diputar 90 derajat dari sumbernya (1920x1080). */
+  var vidFull = null;
+  function videoFull() {
+    if (vidFull) return vidFull;
+    var v = document.createElement('video'); v.muted = true; v.defaultMuted = true; v.volume = 0; v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('webkit-playsinline', ''); v.preload = 'auto';
+    var g = v.style; g.position = 'fixed'; g.left = '0'; g.top = '0'; g.width = '100vw'; g.height = '100vh'; g.background = '#000'; g.zIndex = '8'; g.display = 'none'; g.pointerEvents = 'none';
+    document.body.appendChild(v); vidFull = v; return v;
+  }
   function videoLapis(ke) { if (ke === 'A') { if (!vidA) vidA = buatVideo(lapA); return vidA; } if (!vidB) vidB = buatVideo(lapB); return vidB; }
-  function henti(v) { if (!v) return; try { v.pause(); } catch (e) {} v._kv = (v._kv || 0) + 1; }
+  function henti(v) { if (!v) return; try { v.pause(); } catch (e) {} v._kv = (v._kv || 0) + 1; if (v === vidFull) v.style.display = 'none'; }
+  function lepasVideoSlide() { st.slideVid = false; setTimeout(ulangVideo, 400); }               // video slide selesai: penjaga screensaver boleh jalan lagi
   /* Kanvas: pada layar yang diputar CSS (Reception portrait), lapisan video bawaan TV (hardware) tidak ikut berputar. Maka gambar video disalin ke <canvas> yang ikut berputar. */
   function pakaiKanvas() { var q = qs('vcanvas') || baca('tvVidKanvas'); if (q === '0') return false; if (q === '1') return rot !== 0; return false; }       // TV LG tidak mengizinkan isi video disalin ke kanvas (gambar hitam), jadi mati bawaan; video diputar langsung
   var kanvasRusak = false;
@@ -469,6 +479,7 @@
     function naik() {
       if (selesai) return; selesai = true;
       if (lapDari === lapA) henti(vidA); else henti(vidB);
+      if (slide.jenis !== 'video') { henti(vidFull); lepasVideoSlide(); }
       lapKe.className = 'lapis aktif' + (auto ? ' khusus' : '') + (slide.jenis === 'video' ? ' video' : ''); lapDari.className = 'lapis' + (/khusus/.test(lapDari.className) ? ' khusus' : ''); kosong.className = 'lapis splash';
       lapisAktif = ke; idAktif = slide.id; kunciAktif = kunciSlide(slide); stage.setAttribute('data-slide', slide.id); st.diputar = slide.id;
     }
@@ -542,10 +553,10 @@
   }
   var gagalPutar = {}, modeVid = (function () { var m = qs('vmode') || baca('tvVidMode'); return (m === 'blob' || m === 'sw') ? m : 'mse'; })();
   function tampilVideo(slide, ke, lapKe, lapDari, naik) {
-    var v = videoLapis(ke), tok = ++tokenVideo, mulaiMain = false, k = kunciSlide(slide), idx = 0, tmo = null;
+    var penuh = rot !== 0, v = penuh ? videoFull() : videoLapis(ke), tok = ++tokenVideo, mulaiMain = false, k = kunciSlide(slide), idx = 0, tmo = null;
     var urut = [modeVid].concat(['mse', 'blob', 'sw'].filter(function (m) { return m !== modeVid; })), cur = '';
     lapKe.className = 'lapis video'; var kv = pakaiKanvas() && !kanvasRusak; stage.className = stage.className.replace(/\bkv\b/, '').replace(/\s+/g, ' '); isiNama(ke === 'A' ? namaA : namaB, null); (ke === 'A' ? kartuA : kartuB).innerHTML = '';
-    function lewati(alasan) { if (tok !== tokenVideo) return; tokenVideo++; clearTimeout(tmo); catat('Video ' + slide.id + ' dilewati: ' + alasan); henti(v); clearTimeout(timerPutar); gagalPutar[k] = Date.now(); idAktif = null; kunciAktif = ''; bangunPlaylist(); }
+    function lewati(alasan) { if (tok !== tokenVideo) return; tokenVideo++; clearTimeout(tmo); catat('Video ' + slide.id + ' dilewati: ' + alasan); henti(v); lepasVideoSlide(); clearTimeout(timerPutar); gagalPutar[k] = Date.now(); idAktif = null; kunciAktif = ''; bangunPlaylist(); }
     function selesaiPutar() { if (tok !== tokenVideo) return; clearTimeout(timerPutar); langkah(); }
     function gagalCoba(alasan) {                                                         // cara putar ini gagal: coba cara berikutnya, habis = lewati
       if (tok !== tokenVideo || mulaiMain) return; clearTimeout(tmo);
@@ -561,6 +572,8 @@
         if (tok !== tokenVideo || mulaiMain) return; mulaiMain = true; clearTimeout(tmo);
         if (cur !== modeVid) { modeVid = cur; simpan('tvVidMode', cur); }
         catat('Video ' + slide.id + ' diputar via ' + cur + ' (' + v.videoWidth + 'x' + v.videoHeight + ')');
+        st.slideVid = true; try { if (jagaEl && !jagaEl.paused) jagaEl.pause(); } catch (e3) {}          // TV hanya punya satu dekoder video: penjaga dijeda selama video slide tayang
+        if (penuh) { v.style.display = 'block'; if (v.videoHeight > v.videoWidth) catat('Peringatan: video portrait pada layar yang diputar, tampil tegak. Unggah versi yang sudah diputar 90\u00B0 (1920x1080).'); }
         if (kv && v.videoHeight >= v.videoWidth) { stage.className += ' kv'; mulaiKanvas(v, slide); }          // video landscape (sudah diputar dari sumbernya) tampil langsung
         naik();
         var sisa = Math.max(slide.durasi, cur === 'mse' ? 0 : (isFinite(v.duration) ? v.duration : 0)) - (v.currentTime || 0);   // MSE: durasi elemen baru sebatas data yang sudah masuk, jadi pakai durasi dari server
@@ -751,7 +764,7 @@
     var t = (v === 'latar' || v === 'sudut' || v === 'mati') ? v : baca(K_JAGA); return (t === 'sudut' || t === 'mati') ? t : 'latar';
   })();
   var jagaEl = document.getElementById('jagaVideo');
-  function ulangVideo() { if (!jagaEl || jagaMode === 'mati' || !jagaEl.paused) return; try { var p = jagaEl.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+  function ulangVideo() { if (!jagaEl || jagaMode === 'mati' || !jagaEl.paused || st.slideVid) return; try { var p = jagaEl.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
   function mulaiJagaVideo() {
     if (!jagaEl) return;
     if (jagaMode === 'mati') { jagaEl.parentNode.removeChild(jagaEl); jagaEl = null; st.video = 'mati'; return; }
@@ -768,7 +781,7 @@
     jagaEl.muted = true; jagaEl.loop = true; st.video = 'memulai (' + jagaMode + ')';
     try { var p = jagaEl.play(); if (p && p.then) p.then(null, function (e) { st.video = 'ditolak (' + ((e && e.name) || '?') + ') - tekan OK'; }); } catch (e) { st.video = 'galat: ' + e.message; }
     setInterval(function () {                                        // pengawas: coba lagi tiap 30 dtk (mis. jaga.mp4 baru diunggah)
-      if (!jagaEl) return;
+      if (!jagaEl || st.slideVid) return;
       if (jagaEl.networkState === 3) { try { jagaEl.load(); ulangVideo(); } catch (e) {} return; }
       if (jagaEl.paused) { catat('Video penjaga berhenti, diputar ulang'); ulangVideo(); }
     }, 30000);
