@@ -8,7 +8,7 @@
  * Kalau suatu saat mengganti file di GitHub dan ingin memaksa semua HP
  * membuang cache lama, cukup naikkan angka versi di CACHE_NAME (v2 -> v3).
  */
-const CACHE_NAME = "sulung-connect-shell-v8";
+const CACHE_NAME = "sulung-connect-shell-v9";
 const APP_SHELL = [
   "/",
   "/index.html",

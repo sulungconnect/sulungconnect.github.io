@@ -475,13 +475,13 @@
         var b = el_('div', 'kh-rsv' + (seated ? ' kh-rsv-seated' : ''));
         b.style.animationDelay = (0.25 + Math.min(i, 9) * 0.12) + 's';
         var kl = el_('i', 'kh-kilau'); kl.style.setProperty('--kd', (1.8 + (i % 6) * 1.15) + 's'); b.appendChild(kl);
-        if (!seated && !sdhNext && wb.tgl === s.tgl && Number.isFinite(mulai) && mulai > wb.menit) { sdhNext = true; b.className += ' kh-rsv-next'; var cd = el_('div', 'kh-cd', ''); b.appendChild(cd); cdIsi(cd, mulai); cdBind(cd, mulai); }
+        if (!seated && !sdhNext && wb.tgl === s.tgl && Number.isFinite(mulai) && mulai > wb.menit) { sdhNext = true; b.className += ' kh-rsv-next'; }
         b.appendChild(el_('div', 'kh-jam', s.item[i].j)); b.appendChild(el_('div', 'kh-venue', s.item[i].v));
         if (s.item[i].p > 0) b.appendChild(el_('div', 'kh-pax', s.item[i].p + ' PAX')); tengah.appendChild(b);
       }
     } else for (var sdhNextP = false, i = 0; i < s.item.length; i++) {
       var r = el_('div', 'kh-pr'); r.style.animationDelay = (0.25 + Math.min(i, 9) * 0.1) + 's'; var kl2 = el_('i', 'kh-kilau'); kl2.style.setProperty('--kd', (1.8 + (i % 6) * 1.15) + 's'); r.appendChild(kl2);
-      if (!sdhNextP) { var wp = wibSekarang(), it = s.item[i]; if (it.d > wp.tgl || (it.d === wp.tgl && it.m > wp.menit)) { sdhNextP = true; r.className += ' kh-pr-next'; var cp = el_('div', 'kh-cd', ''); r.appendChild(cp); cdIsiPr(cp, it.d, it.m); (function (c2, d2, m2) { var t2 = setInterval(function () { if (!c2.isConnected) { clearInterval(t2); return; } cdIsiPr(c2, d2, m2); }, 15000); })(cp, it.d, it.m); } } r.appendChild(el_('div', 'kh-pr-tgl', s.item[i].t)); r.appendChild(el_('div', 'kh-pr-jam', s.item[i].j)); r.appendChild(el_('div', 'kh-pr-venue', s.item[i].v));
+      r.appendChild(el_('div', 'kh-pr-tgl', s.item[i].t)); r.appendChild(el_('div', 'kh-pr-jam', s.item[i].j)); r.appendChild(el_('div', 'kh-pr-venue', s.item[i].v));
       if (s.item[i].p > 0) r.appendChild(el_('div', 'kh-pr-pax', s.item[i].p + ' PAX')); tengah.appendChild(r);
     }
     k.appendChild(tengah);
