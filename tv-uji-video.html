@@ -14,19 +14,19 @@ pre{font-size:18px;color:#9fb0c3;white-space:pre-wrap;margin:10px 0}
 <pre id="cap"></pre><div id="daftar"></div>
 <script>
 var U=[
- ['kontrol_jaga.mp4','Kontrol: jaga.mp4 (pasti jalan)'],
- ['a_1080x1920_high41.mp4','A. 1080x1920 High 4.1 (format video saya)'],
- ['b_1080x1920_main41.mp4','B. 1080x1920 Main 4.1'],
- ['c_1080x1920_base40.mp4','C. 1080x1920 Baseline 4.0'],
- ['d_1920x1080_high41.mp4','D. 1920x1080 landscape High 4.1'],
- ['e_720x1280_main31.mp4','E. 720x1280 Main 3.1'],
- ['f_1088x1920_high41.mp4','F. 1088x1920 High 4.1'],
- ['g_1080x1920_high51.mp4','G. 1080x1920 High 5.1'],
- ['h_1080x1920_high41_25fps.mp4','H. 1080x1920 High 4.1, 25 fps'],
- ['@blob:kontrol_jaga.mp4','I. Kontrol lewat blob: (jaga.mp4 dijadikan blob)'],
- ['@blob:d_1920x1080_high41.mp4','J. 1920x1080 lewat blob:'],
- ['#src:kontrol_jaga.mp4','K. Kontrol jaga.mp4 pakai elemen source type (seperti di tv.html)'],
- ['#src:a_1080x1920_high41.mp4','L. 1080x1920 High 4.1 pakai elemen source type']
+ ['jaga.mp4','Kontrol: jaga.mp4 (pasti jalan)'],
+ ['ujivid_a_1080x1920_high41.mp4','A. 1080x1920 High 4.1 (format video saya)'],
+ ['ujivid_b_1080x1920_main41.mp4','B. 1080x1920 Main 4.1'],
+ ['ujivid_c_1080x1920_base40.mp4','C. 1080x1920 Baseline 4.0'],
+ ['ujivid_d_1920x1080_high41.mp4','D. 1920x1080 landscape High 4.1'],
+ ['ujivid_e_720x1280_main31.mp4','E. 720x1280 Main 3.1'],
+ ['ujivid_f_1088x1920_high41.mp4','F. 1088x1920 High 4.1'],
+ ['ujivid_g_1080x1920_high51.mp4','G. 1080x1920 High 5.1'],
+ ['ujivid_h_1080x1920_high41_25fps.mp4','H. 1080x1920 High 4.1, 25 fps'],
+ ['@blob:jaga.mp4','I. Kontrol lewat blob: (jaga.mp4 dijadikan blob)'],
+ ['@blob:ujivid_d_1920x1080_high41.mp4','J. 1920x1080 lewat blob:'],
+ ['#src:jaga.mp4','K. Kontrol jaga.mp4 pakai elemen source type (seperti di tv.html)'],
+ ['#src:ujivid_a_1080x1920_high41.mp4','L. 1080x1920 High 4.1 pakai elemen source type']
 ];
 var cap=document.getElementById('cap'),d=document.getElementById('daftar');
 var v0=document.createElement('video'),h='';
@@ -44,11 +44,11 @@ function uji(i){
   var f=U[i][0], pakaiSource=false;
   if(f.indexOf('#src:')===0){pakaiSource=true;f=f.slice(5);}
   var nama=(f.indexOf('@blob:')===0)?f.slice(6):f;
-  fetch('uji-video/'+nama,{method:'HEAD',cache:'no-store'}).then(function(x){info='HTTP '+x.status+' '+(x.headers.get('content-type')||'?')+' '+(x.headers.get('content-length')||'?')+'B | ';if(x.status!==200){fin(false,info+'FILE TIDAK ADA di server');}}).catch(function(){info='HEAD gagal | ';});
+  fetch(''+nama,{method:'HEAD',cache:'no-store'}).then(function(x){info='HTTP '+x.status+' '+(x.headers.get('content-type')||'?')+' '+(x.headers.get('content-length')||'?')+'B | ';if(x.status!==200){fin(false,info+'FILE TIDAK ADA di server');}}).catch(function(){info='HEAD gagal | ';});
   function main(src){v.src=src;var p;try{p=v.play();}catch(e){}if(p&&p.catch)p.catch(function(e){fin(false,'GAGAL play ditolak '+(e&&e.name));});}
-  if(f.indexOf('@blob:')===0){fetch('uji-video/'+f.slice(6)).then(function(x){return x.blob();}).then(function(b){main(URL.createObjectURL(new Blob([b],{type:'video/mp4'})));}).catch(function(e){fin(false,'GAGAL unduh');});}
-  else if(pakaiSource){var so=document.createElement('source');so.src='uji-video/'+f;so.type='video/mp4';v.appendChild(so);v.load();var p;try{p=v.play();}catch(e){}if(p&&p.catch)p.catch(function(e){fin(false,'GAGAL play ditolak '+(e&&e.name));});}
-  else main('uji-video/'+f);
+  if(f.indexOf('@blob:')===0){fetch(''+f.slice(6)).then(function(x){return x.blob();}).then(function(b){main(URL.createObjectURL(new Blob([b],{type:'video/mp4'})));}).catch(function(e){fin(false,'GAGAL unduh');});}
+  else if(pakaiSource){var so=document.createElement('source');so.src=''+f;so.type='video/mp4';v.appendChild(so);v.load();var p;try{p=v.play();}catch(e){}if(p&&p.catch)p.catch(function(e){fin(false,'GAGAL play ditolak '+(e&&e.name));});}
+  else main(''+f);
 }
 uji(0);
 </script></body></html>
