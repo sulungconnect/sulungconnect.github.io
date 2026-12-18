@@ -395,8 +395,15 @@
   function henti(v) { if (!v) return; try { v.pause(); } catch (e) {} v._kv = (v._kv || 0) + 1; }
   /* Kanvas: pada layar yang diputar CSS (Reception portrait), lapisan video bawaan TV (hardware) tidak ikut berputar. Maka gambar video disalin ke <canvas> yang ikut berputar. */
   function pakaiKanvas() { var q = qs('vcanvas') || baca('tvVidKanvas'); if (q === '0') return false; if (q === '1') return true; return rot !== 0; }
+  var kanvasRusak = false;
+  function terangKanvas(ctx, w, h) {
+    try { var t = 0, c = 0; for (var gx = 1; gx <= 3; gx++) for (var gy = 1; gy <= 3; gy++) { var d = ctx.getImageData(Math.floor(w * gx / 4), Math.floor(h * gy / 4), 1, 1).data; t += d[0] + d[1] + d[2]; c++; } return Math.round(t / c / 3); }
+    catch (e) { return -1; }
+  }
   function mulaiKanvas(v, slide) {
-    var cv = v._cv, my = v._kv = (v._kv || 0) + 1, ctx = cv.getContext('2d'), lastT = -1, n = 0, gagal = false, mulai = Date.now();
+    var cv = v._cv, my = v._kv = (v._kv || 0) + 1, ctx = cv.getContext('2d'), lastT = -1, n = 0, gagal = false, mulai = Date.now(), hitam = 0;
+    function matiKanvas(alasan) { if (my !== v._kv) return; v._kv++; kanvasRusak = true; stage.className = stage.className.replace(/\bkv\b/, '').replace(/\s+/g, ' '); catat('Kanvas dimatikan (' + alasan + '); video tampil langsung, tanpa putar'); }
+    setTimeout(function () { if (my === v._kv && n < 10) matiKanvas('hanya ' + n + ' bingkai'); }, 4000);
     function gambar() {
       if (my !== v._kv) return;
       var w = v.videoWidth, h = v.videoHeight;
@@ -405,7 +412,7 @@
         if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
         try { ctx.drawImage(v, 0, 0, w, h); n++; }
         catch (e) { if (!gagal) { gagal = true; catat('Kanvas video gagal: ' + ((e && e.name) || e)); stage.className = stage.className.replace(/\bkv\b/, '').replace(/\s+/g, ' '); } return; }
-        if (n === 20) { try { var d = ctx.getImageData(w >> 1, h >> 1, 8, 8).data, t = 0; for (var q = 0; q < d.length; q += 4) t += d[q] + d[q + 1] + d[q + 2]; catat('Kanvas video: ' + n + ' bingkai, terang ' + Math.round(t / (d.length / 4) / 3)); } catch (e2) { catat('Kanvas video: tak bisa dibaca (' + ((e2 && e2.name) || e2) + ')'); } }
+        if (n === 20 || n === 60 || n === 180) { var tr = terangKanvas(ctx, w, h); if (n === 20) catat('Kanvas video: ' + n + ' bingkai, terang ' + tr); if (n >= 60) { if (tr >= 0 && tr < 4) { hitam++; if (hitam >= 2) { matiKanvas('gambar hitam'); return; } } else hitam = 0; } }
       }
       if (n > 0 && n % 150 === 0 && Date.now() - mulai > 0) { st.fpsKanvas = Math.round(n / ((Date.now() - mulai) / 1000)); }
       if (window.requestAnimationFrame) window.requestAnimationFrame(gambar); else setTimeout(gambar, 33);
@@ -531,7 +538,7 @@
   function tampilVideo(slide, ke, lapKe, lapDari, naik) {
     var v = videoLapis(ke), tok = ++tokenVideo, mulaiMain = false, k = kunciSlide(slide), idx = 0, tmo = null;
     var urut = [modeVid].concat(['mse', 'blob', 'sw'].filter(function (m) { return m !== modeVid; })), cur = '';
-    lapKe.className = 'lapis video'; var kv = pakaiKanvas(); stage.className = stage.className.replace(/\bkv\b/, '').replace(/\s+/g, ' ') + (kv ? ' kv' : ''); isiNama(ke === 'A' ? namaA : namaB, null); (ke === 'A' ? kartuA : kartuB).innerHTML = '';
+    lapKe.className = 'lapis video'; var kv = pakaiKanvas() && !kanvasRusak; stage.className = stage.className.replace(/\bkv\b/, '').replace(/\s+/g, ' '); isiNama(ke === 'A' ? namaA : namaB, null); (ke === 'A' ? kartuA : kartuB).innerHTML = '';
     function lewati(alasan) { if (tok !== tokenVideo) return; tokenVideo++; clearTimeout(tmo); catat('Video ' + slide.id + ' dilewati: ' + alasan); henti(v); clearTimeout(timerPutar); gagalPutar[k] = Date.now(); idAktif = null; kunciAktif = ''; bangunPlaylist(); }
     function selesaiPutar() { if (tok !== tokenVideo) return; clearTimeout(timerPutar); langkah(); }
     function gagalCoba(alasan) {                                                         // cara putar ini gagal: coba cara berikutnya, habis = lewati
@@ -548,7 +555,7 @@
         if (tok !== tokenVideo || mulaiMain) return; mulaiMain = true; clearTimeout(tmo);
         if (cur !== modeVid) { modeVid = cur; simpan('tvVidMode', cur); }
         catat('Video ' + slide.id + ' diputar via ' + cur + ' (' + v.videoWidth + 'x' + v.videoHeight + ')');
-        if (kv) mulaiKanvas(v, slide);
+        if (kv && v.videoHeight >= v.videoWidth) { stage.className += ' kv'; mulaiKanvas(v, slide); }          // video landscape (sudah diputar dari sumbernya) tampil langsung
         naik();
         var sisa = Math.max(slide.durasi, cur === 'mse' ? 0 : (isFinite(v.duration) ? v.duration : 0)) - (v.currentTime || 0);   // MSE: durasi elemen baru sebatas data yang sudah masuk, jadi pakai durasi dari server
         clearTimeout(timerPutar); timerPutar = setTimeout(selesaiPutar, (sisa + 4) * 1000);                   // jaring pengaman bila 'ended' tidak datang
