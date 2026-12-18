@@ -641,13 +641,14 @@
     segCache = null;
     return muatMp4box().then(function () { return fetch(urlGambar[k]); }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
       return new Promise(function (res, rej) {
-        var f = MP4Box.createFile(), parts = [], mime = '', done = false;
+        var f = MP4Box.createFile(), parts = [], mime = '', done = false, t0 = 0;
         var tmo = setTimeout(function () { rej(new Error('pemecahan video terlalu lama')); }, 30000);
-        function selesai() { if (done || parts.length < 2) return; done = true; clearTimeout(tmo); segCache = { k: k, mime: mime, parts: parts }; res(segCache); }
+        function selesai() { if (done || parts.length < 2) return; done = true; clearTimeout(tmo); segCache = { k: k, mime: mime, parts: parts, t0: t0 }; res(segCache); }
         f.onError = function (e) { clearTimeout(tmo); rej(new Error('mp4box: ' + e)); };
         f.onReady = function (info) {
           var t = info.videoTracks && info.videoTracks[0]; if (!t) { clearTimeout(tmo); rej(new Error('tanpa trek video')); return; }
           mime = 'video/mp4; codecs="' + t.codec + '"';
+          try { var tr_ = f.getTrackById(t.id), mc_ = 1e18; if (tr_ && tr_.samples && tr_.samples.length) { for (var q_ = 0; q_ < Math.min(tr_.samples.length, 40); q_++) if (tr_.samples[q_].cts < mc_) mc_ = tr_.samples[q_].cts; t0 = mc_ / tr_.samples[0].timescale; } } catch (e0) { t0 = 0; }
           f.setSegmentOptions(t.id, null, { nbSamples: 150 });
           var init = f.initializeSegmentation(); parts.push(init[0].buffer);
           f.start();
@@ -658,23 +659,39 @@
       });
     });
   }
-  /** Pasang MediaSource ke elemen video dan suapkan segmen secukupnya (maks ~30 dtk di depan). Mengembalikan Promise (resolve saat siap diputar). */
+  /** Pasang MediaSource ke elemen video dan suapkan segmen secukupnya (maks ~30 dtk di depan). Mengembalikan Promise (resolve saat siap diputar).
+      Aliran bisa BERSAMBUNG: video berikutnya ditambahkan ke buffer yang sama (timestampOffset) sehingga pergantian video ke video tanpa memuat ulang elemen (tanpa jeda hitam). */
+  var chSeq = 0;
   function pasangMse(v, slide, aktif, gagal) {
     return bangunSegmen(slide).then(function (sc) {
       if (!aktif()) return;
       if (!window.MediaSource || !MediaSource.isTypeSupported(sc.mime)) { gagal('MSE tidak mendukung ' + sc.mime); return; }
-      var ms = new MediaSource(), i = 0, sb = null;
+      var ms = new MediaSource(), sb = null, ch = { id: ++chSeq, ms: ms, mime: sc.mime, q: [{ sc: sc, i: 0, slide: slide, lanjut: false }], batas: [], tunggu: 'awal', akhir: false, pantau: null, pompa: null };
       if (v._msUrl) { try { URL.revokeObjectURL(v._msUrl); } catch (e) {} }
-      v._msUrl = URL.createObjectURL(ms); v.src = v._msUrl;
+      if (v._ch && v._ch.pantau) clearInterval(v._ch.pantau);
+      v._ch = ch; v._msUrl = URL.createObjectURL(ms); v.src = v._msUrl;
       function pompa() {
-        if (!aktif() || !sb || sb.updating || ms.readyState !== 'open') return;
+        if (v._ch !== ch || !sb || sb.updating || ms.readyState !== 'open') return;
         var b = v.buffered, ahead = b.length ? b.end(b.length - 1) - v.currentTime : 0;
         if (b.length && v.currentTime - b.start(0) > 20) { try { sb.remove(b.start(0), v.currentTime - 10); return; } catch (e) {} }
-        if (i >= sc.parts.length) { try { ms.endOfStream(); } catch (e) {} return; }
-        if (i > 1 && ahead > 30) return;
-        try { sb.appendBuffer(sc.parts[i]); i++; if (DBG) console.log('append', i, sc.parts[i - 1].byteLength, 'ahead', ahead.toFixed(1), 'ct', v.currentTime.toFixed(1)); }
-        catch (e) { if (DBG) console.log('append gagal', i, e.name, 'ahead', ahead.toFixed(1), 'ct', v.currentTime.toFixed(1), 'buf', b.length ? b.start(0).toFixed(1) + '-' + b.end(b.length - 1).toFixed(1) : '-'); if (e.name !== 'QuotaExceededError') gagal('append ' + e.name); else if (b.length && v.currentTime - b.start(0) > 1) { try { sb.remove(b.start(0), v.currentTime - 1); } catch (e2) {} } }
+        var e = ch.q[0];
+        if (!e) { if (ch.tunggu || ch.akhir) return; ch.akhir = true; try { ms.endOfStream(); } catch (e1) {} return; }
+        if (e.i >= e.sc.parts.length) { ch.q.shift(); pompa(); return; }
+        if (e.i > 1 && ahead > 30) return;
+        try {
+          if (e.i === 0 && e.lanjut) {                                                            // video berikutnya: sambung tepat di ujung buffer
+            var end = b.length ? b.end(b.length - 1) : 0; sb.timestampOffset = end - (e.sc.t0 || 0); e.lanjut = false; ch.batas.push({ mulai: end, slide: e.slide });
+          }
+          sb.appendBuffer(e.sc.parts[e.i]); e.i++; if (DBG) console.log('append', e.i, e.sc.parts[e.i - 1].byteLength, 'ahead', ahead.toFixed(1), 'ct', v.currentTime.toFixed(1));
+        }
+        catch (e2) { if (DBG) console.log('append gagal', e.i, e2.name, 'ahead', ahead.toFixed(1), 'ct', v.currentTime.toFixed(1)); if (e2.name !== 'QuotaExceededError') gagal('append ' + e2.name); else if (b.length && v.currentTime - b.start(0) > 1) { try { sb.remove(b.start(0), v.currentTime - 1); } catch (e3) {} } }
       }
+      ch.pompa = pompa;
+      ch.pantau = setInterval(function () {
+        if (v._ch !== ch) { clearInterval(ch.pantau); return; }
+        while (ch.batas.length && v.currentTime >= ch.batas[0].mulai - 0.03) sambungKe(v, ch.batas.shift().slide);
+        if (ch.akhir && !ch.batas.length) clearInterval(ch.pantau);
+      }, 60);
       ms.addEventListener('sourceopen', function () {
         if (sb) return;
         try { sb = ms.addSourceBuffer(sc.mime); } catch (e) { gagal('addSourceBuffer ' + e.name); return; }
@@ -682,6 +699,28 @@
         v.ontimeupdate = pompa; pompa();
       });
     });
+  }
+  /** Siapkan video berikutnya (bila slide berikutnya juga video) selagi video ini tayang: dipecah di latar, lalu ditambahkan ke aliran yang sama. */
+  function siapkanLanjut(v) {
+    var ch = v._ch; if (!ch || ch.akhir) return;
+    var ns = null; try { ns = playlist[indeksBerikut()]; } catch (e) { ns = null; }
+    if (!ns || ns.jenis !== 'video' || !urlGambar[kunciSlide(ns)] || gagalPutar[kunciSlide(ns)]) { ch.tunggu = null; if (ch.pompa) ch.pompa(); return; }
+    ch.tunggu = 'siap';
+    bangunSegmen(ns).then(function (sc2) {
+      if (v._ch !== ch || ch.akhir) return;
+      if (sc2.mime === ch.mime) { ch.q.push({ sc: sc2, i: 0, slide: ns, lanjut: true }); ch.tunggu = 'tahan'; }        // aliran dibiarkan terbuka sampai batas ini terlewati (sambungKe memutuskan kelanjutannya)
+      else { catat('Video ' + ns.id + ': format beda, tidak disambung'); ch.tunggu = null; }
+      if (ch.pompa) ch.pompa();
+    }, function (e) { if (v._ch !== ch) return; ch.tunggu = null; catat('Video berikutnya gagal disiapkan: ' + String((e && e.message) || e).slice(0, 50)); if (ch.pompa) ch.pompa(); });
+  }
+  /** Pemutar melewati batas ke video berikutnya di aliran yang sama: perbarui status slide (tanpa memuat ulang). */
+  function sambungKe(v, slide) {
+    var tok = ++tokenVideo;
+    idAktif = slide.id; kunciAktif = kunciSlide(slide); stage.setAttribute('data-slide', slide.id); st.diputar = slide.id;
+    catat('Video ' + slide.id + ' bersambung tanpa jeda');
+    v.onended = function () { if (tok !== tokenVideo) return; clearTimeout(timerPutar); langkah(); };
+    clearTimeout(timerPutar); timerPutar = setTimeout(function () { if (tok !== tokenVideo) return; langkah(); }, (slide.durasi + 4) * 1000);
+    siapkanLanjut(v);
   }
   var gagalPutar = {}, modeVid = (function () { var m = qs('vmode') || baca('tvVidMode'); return (m === 'blob' || m === 'sw') ? m : 'mse'; })();
   function tampilVideo(slide, ke, lapKe, lapDari, naik) {
@@ -707,7 +746,7 @@
         st.slideVid = true; try { if (jagaEl && !jagaEl.paused) jagaEl.pause(); } catch (e3) {}          // TV hanya punya satu dekoder video: penjaga dijeda selama video slide tayang
         if (penuh) { if (v.videoHeight > v.videoWidth) catat('Peringatan: video portrait pada layar yang diputar, tampil tegak. Unggah versi yang sudah diputar 90\u00B0 (1920x1080).'); }
         if (kv && v.videoHeight >= v.videoWidth) { stage.className += ' kv'; mulaiKanvas(v, slide); }          // video landscape (sudah diputar dari sumbernya) tampil langsung
-        naik();
+        naik(); if (cur === 'mse') siapkanLanjut(v);
         var sisa = Math.max(slide.durasi, cur === 'mse' ? 0 : (isFinite(v.duration) ? v.duration : 0)) - (v.currentTime || 0);   // MSE: durasi elemen baru sebatas data yang sudah masuk, jadi pakai durasi dari server
         clearTimeout(timerPutar); timerPutar = setTimeout(selesaiPutar, (sisa + 4) * 1000);                   // jaring pengaman bila 'ended' tidak datang
       };
